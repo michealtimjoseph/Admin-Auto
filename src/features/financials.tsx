@@ -10,12 +10,12 @@ import { useWorkspace } from './workspace';
 const periods = ['Daily', 'Monthly', 'Yearly'] as const;
 const expenseColor = '#CCAAEF';
 
-export function Financials() {
+export function Financials({ initialPeriod, initialDate }: { initialPeriod: Period; initialDate: string }) {
   const { width } = useWindowDimensions();
   const stacked = width < 760;
   const { data } = useWorkspace();
-  const [period, setPeriod] = useState<Period>('Monthly');
-  const [date, setDate] = useState(todayKey);
+  const [period, setPeriod] = useState(initialPeriod);
+  const [date, setDate] = useState(initialDate);
   const [vehicle, setVehicle] = useState('all');
   const [editor, setEditor] = useState<Transaction | null>();
   const [showDate, setShowDate] = useState(false);

@@ -1,13 +1,15 @@
-import { Link, Slot, usePathname } from 'expo-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link, router, Slot, usePathname } from 'expo-router';
+import { createContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authenticate, isPreview } from './access';
 import { formatDate, todayKey } from './model';
 import { isPhotoGalleryOpen } from './photo-gallery';
-import { Button, colors, type Interaction, Feedback, Icon, IconButton, Sheet, Type, ui } from './ui';
+import { Button, colors, type Interaction, Feedback, Icon, IconButton, Type, ui } from './ui';
 import { WorkspaceProvider } from './workspace';
+
+export const LockWorkspaceContext = createContext<(() => void) | null>(null);
 
 const routes = [
   { href: '/', label: 'Home', short: 'Home', icon: 'home' },
@@ -77,13 +79,13 @@ function Shell({ onLock }: { onLock: () => void }) {
   const desktop = width >= 900;
   const path = usePathname();
   const today = formatDate(todayKey(), { weekday: 'short', month: 'short', day: 'numeric' });
-  const current = routes.find(route => route.href === path) ?? routes[0];
-  const pageLabel = path.startsWith('/vehicles/') ? 'Vehicle details' : current.label;
-  const [profile, setProfile] = useState(false);
+  const vehicleDetails = path.startsWith('/vehicles/');
+  const current = routes.find(route => route.href === (vehicleDetails ? '/' : path));
+  const pageLabel = vehicleDetails ? 'Vehicle details' : current?.label ?? 'Account';
 
   function navigation() {
     return routes.map(route => {
-      const selected = route.href === current.href;
+      const selected = route.href === current?.href;
       const tint = desktop ? (selected ? '#F5EEFF' : colors.sidebarText) : (selected ? colors.purple : colors.muted);
       return <Link key={route.href} href={route.href} replace asChild>
         <Pressable accessibilityRole="link" accessibilityState={{ selected }} style={StyleSheet.flatten([
@@ -106,14 +108,14 @@ function Shell({ onLock }: { onLock: () => void }) {
           <Type weight="bold" style={styles.navCaption}>WORKSPACE</Type>
           {navigation()}
         </View>
-        <Pressable onPress={() => setProfile(true)} accessibilityRole="button" accessibilityLabel="Administrator workspace settings"
+        <Pressable onPress={() => router.navigate('/account')} accessibilityRole="button" accessibilityLabel="Open Account"
           style={({ hovered }: Interaction) => [styles.profile, hovered && { backgroundColor: '#302142' }]}>
           <View style={styles.avatar}><Type weight="bold" style={{ color: '#F2E8FF', fontSize: 13 }}>AD</Type></View>
           <View style={{ flex: 1, gap: 2 }}>
             <Type weight="bold" style={{ color: '#FFFFFF', fontSize: 13 }}>Administrator</Type>
             <Type style={{ color: colors.sidebarText, fontSize: 11 }}>{isPreview ? 'Demo workspace' : 'Local workspace'}</Type>
           </View>
-          <Icon name="more" size={19} color={colors.sidebarText} />
+          <Icon name="right" size={19} color={colors.sidebarText} />
         </Pressable>
       </View>}
       <View style={styles.main}>
@@ -131,19 +133,12 @@ function Shell({ onLock }: { onLock: () => void }) {
               <Icon name="shield" size={15} color={colors.purple} />
               <Type weight="bold" style={{ color: '#5635A5', fontSize: 11 }}>Admin workspace</Type>
             </View>
-          </View> : <IconButton icon="shield" label="Workspace settings" onPress={() => setProfile(true)} />}
+          </View> : <IconButton icon="account" label="Open Account" onPress={() => router.navigate('/account')} />}
         </View>
-        <Slot />
+        <LockWorkspaceContext.Provider value={onLock}><Slot /></LockWorkspaceContext.Provider>
         {!desktop && <SafeAreaView edges={['bottom']} style={styles.mobileNavSafe}><View style={styles.mobileNavigation}>{navigation()}</View></SafeAreaView>}
       </View>
     </View>
-    {profile && <Sheet title="Admin workspace" onClose={() => setProfile(false)}
-      footer={<Button label={isPreview ? 'Done' : 'Lock workspace'} icon={isPreview ? undefined : 'lock'} kind="primary" onPress={() => {
-        setProfile(false);
-        if (!isPreview) onLock();
-      }} />}>
-      <Type style={ui.muted}>{isPreview ? 'This browser preview uses sample data. Changes last until the page is reloaded.' : 'Records are stored locally on this device. Device authentication is required to unlock the workspace.'}</Type>
-    </Sheet>}
   </SafeAreaView>;
 }
 

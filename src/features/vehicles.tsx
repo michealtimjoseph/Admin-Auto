@@ -1,8 +1,9 @@
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ScheduleEditor, VehicleEditor } from './forms';
+import { HomeWidgets } from './home-widgets';
 import { addDays, dateRange, formatDate, todayKey, type ScheduleEntry, type Status } from './model';
 import { vehiclePhotoUri } from './photo-files';
 import { Screen } from './shell';
@@ -13,33 +14,25 @@ import { useWorkspace } from './workspace';
 export function FleetHome() {
   const { data } = useWorkspace();
   const { width } = useWindowDimensions();
-  const [search, setSearch] = useState('');
-  const [addingVehicle, setAddingVehicle] = useState(false);
-  const today = todayKey();
+  const [today, setToday] = useState(todayKey);
+  useEffect(() => {
+    const timer = setInterval(() => setToday(todayKey()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const statuses = new Map(data.schedule.filter(entry => entry.start <= today && entry.end >= today)
     .map(entry => [entry.vehicleId, entry.status]));
-  const query = search.trim().toLowerCase();
-  const vehicles = data.vehicles.filter(vehicle => [vehicle.name, vehicle.plate, vehicle.category]
-    .some(field => field.toLowerCase().includes(query)));
 
   return <Screen>
-    <Heading title="Your fleet" subtitle={`${data.vehicles.length} ${data.vehicles.length === 1 ? 'vehicle' : 'vehicles'} · ${data.vehicles.length - statuses.size} available today`}>
-      <Button label="Add vehicle" icon="plus" kind="primary" onPress={() => setAddingVehicle(true)} />
-    </Heading>
-    {data.vehicles.length > 0 && <View style={styles.search}>
-      <Icon name="search" size={20} />
-      <TextInput accessibilityLabel="Search fleet" value={search} onChangeText={setSearch} placeholder="Search by name or plate"
-        placeholderTextColor={colors.subtle} autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={styles.searchInput} />
-      {search.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear fleet search" onPress={() => setSearch('')} style={styles.clear}>
-        <Icon name="close" size={18} />
-      </Pressable>}
-    </View>}
-    {vehicles.length === 0 ? <View style={[ui.panel, styles.empty]}>
+    <HomeWidgets today={today} transactions={data.transactions} />
+    <Heading title="Your fleet" subtitle={`${data.vehicles.length} ${data.vehicles.length === 1 ? 'vehicle' : 'vehicles'} · ${data.vehicles.length - statuses.size} available today`} />
+    {data.vehicles.length === 0 ? <View style={[ui.panel, styles.empty]}>
       <VehiclePhoto thumbnail />
-      <Type weight="bold" style={ui.section}>{data.vehicles.length ? 'No matching vehicles' : 'Your fleet is empty'}</Type>
-      <Type style={[ui.muted, { textAlign: 'center' }]}>{data.vehicles.length ? 'Try a different name or plate number.' : 'Add your first vehicle to start managing its availability.'}</Type>
+      <Type weight="bold" style={ui.section}>Your fleet is empty</Type>
+      <Type style={[ui.muted, { textAlign: 'center' }]}>Add your first vehicle from Account.</Type>
+      <Button label="Open Account" endIcon="right" onPress={() => router.navigate('/account')} />
     </View> : <View style={styles.cards}>
-      {vehicles.map(vehicle => {
+      {data.vehicles.map(vehicle => {
         const status = statuses.get(vehicle.id) ?? 'available';
         return <Link key={vehicle.id} href={{ pathname: '/vehicles/[id]', params: { id: vehicle.id } }} asChild>
           <Pressable accessibilityRole="link" accessibilityLabel={`${vehicle.name}, ${vehicle.plate}, ${statusInfo[status].label}. Open vehicle details`}
@@ -57,7 +50,6 @@ export function FleetHome() {
         </Link>;
       })}
     </View>}
-    {addingVehicle && <VehicleEditor vehicle={null} date={today} onClose={() => setAddingVehicle(false)} />}
   </Screen>;
 }
 
@@ -144,9 +136,6 @@ function StatusTag({ value }: { value: Status }) {
 }
 
 const styles = StyleSheet.create({
-  search: { ...ui.row, maxWidth: 505, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingLeft: 13, paddingRight: 4, gap: 8 },
-  searchInput: { ...ui.input, flex: 1, borderWidth: 0, paddingHorizontal: 0 },
-  clear: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   cards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   vehicleCard: { ...ui.row, minHeight: 96, padding: 13, gap: 12 },
   cardActive: { borderColor: '#C3AFEA', backgroundColor: '#FCFAFF' },
