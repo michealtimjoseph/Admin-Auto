@@ -1,6 +1,6 @@
 # Ivory Fleet
 
-Ivory Fleet is an Expo and React Native workspace for car rental administrators.
+Ivory Fleet is an internal admin-only mobile application for managing a car rental fleet. It runs on Expo and React Native.
 
 - **Fleet Schedule** shows a weekly or monthly timeline. Add vehicles, select a day to view its availability, and create or edit rental, maintenance, and blocked periods. The app rejects overlapping entries for a vehicle. Use **Mark available** on a vehicle to release the selected day.
 - **Financials** totals revenue and operating expenses from dated entries and calculates net profit as revenue minus expenses. Filter by day, month, or year and by vehicle. Record rental payments and expenses with **Add transaction**.
