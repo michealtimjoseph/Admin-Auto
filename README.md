@@ -31,6 +31,14 @@ npx eas-cli@latest build --profile internal --platform android
 
 The `internal` profile in [eas.json](eas.json) creates an installable APK. When the cloud build finishes, open its EAS build page to download or install the APK. See the [release guide](docs/RELEASE.md) for signing and device checks.
 
+### Install the current Android build
+
+Scan this QR code with an Android device to open the current build’s EAS install page:
+
+![QR code for the current Auto Fleet Android build](docs/apk-install-qr.png)
+
+You can also [open the EAS build page](https://expo.dev/accounts/timjoseph/projects/AdminAuto/builds/a0196885-d662-410a-97ef-7d4caf873247). Update the QR image and link when publishing a newer build.
+
 ## Checks
 
 ```sh
