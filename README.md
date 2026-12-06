@@ -20,6 +20,17 @@ The browser preview opens with eight sample vehicles and resets on reload. Use i
 
 For native verification, install an internal build on a device with a passcode or supported biometrics. The installed app starts with an empty workspace and retains its records on that device. See the [release guide](docs/RELEASE.md) for build instructions and device checks.
 
+## Build an Android APK
+
+From the `AdminAuto` directory, sign in to the Expo account that has access to this project, then start the internal Android build:
+
+```sh
+npx eas-cli@latest login
+npx eas-cli@latest build --profile internal --platform android
+```
+
+The `internal` profile in [eas.json](eas.json) creates an installable APK. When the cloud build finishes, open its EAS build page to download or install the APK. See the [release guide](docs/RELEASE.md) for signing and device checks.
+
 ## Checks
 
 ```sh
@@ -28,7 +39,7 @@ npx tsc --noEmit
 npx expo export --platform all --output-dir dist
 ```
 
-The export command checks that the iOS, Android, and web JavaScript bundles can be produced. Signed installable builds are created with Expo Build.
+The export command checks that the iOS, Android, and web JavaScript bundles can be produced. Signed installable builds are created with EAS Build.
 
 ## Project map
 
