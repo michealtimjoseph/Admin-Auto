@@ -1,4 +1,4 @@
-export type Vehicle = { id: string; name: string; plate: string; category: string };
+export type Vehicle = { id: string; name: string; plate: string; category: string; photo?: string };
 export type BlockStatus = 'rented' | 'maintenance' | 'blocked';
 export type Status = 'available' | BlockStatus;
 export type ScheduleEntry = { id: string; vehicleId: string; status: BlockStatus; start: string; end: string; note: string };
@@ -107,7 +107,7 @@ export function demoWorkspace(): Workspace {
     { id: 'v5', name: 'Honda City', plate: 'NCB 9183', category: 'Sedan' },
     { id: 'v6', name: 'Toyota Fortuner', plate: 'NDF 6720', category: 'SUV' },
     { id: 'v7', name: 'Hyundai Accent', plate: 'NCH 3156', category: 'Sedan' },
-    { id: 'v8', name: 'Nissan Almera', plate: 'NDC 7504', category: 'Sedan' },
+    { id: 'v8', name: 'Toyota Wigo', plate: 'NDC 7504', category: 'Hatchback' },
   ];
 
   const blocks: [string, BlockStatus, number, number, string][] = [

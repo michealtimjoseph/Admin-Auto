@@ -5,11 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authenticate, isPreview } from './access';
 import { formatDate, todayKey } from './model';
+import { isPhotoGalleryOpen } from './photo-gallery';
 import { Button, colors, type Interaction, Feedback, Icon, IconButton, Sheet, Type, ui } from './ui';
 import { WorkspaceProvider } from './workspace';
 
 const routes = [
-  { href: '/', label: 'Fleet Schedule', short: 'Fleet Schedule', icon: 'calendar' },
+  { href: '/', label: 'Home', short: 'Home', icon: 'home' },
+  { href: '/schedule', label: 'Fleet Schedule', short: 'Schedule', icon: 'calendar' },
   { href: '/financials', label: 'Financials', short: 'Financials', icon: 'chart' },
 ] as const;
 
@@ -32,7 +34,7 @@ export function AccessGate() {
   useEffect(() => {
     if (isPreview) return;
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'background' && !verifying.current) setAccess(current => current === 'unlocked' ? 'locked' : current);
+      if (state === 'background' && !verifying.current && !isPhotoGalleryOpen()) setAccess(current => current === 'unlocked' ? 'locked' : current);
     });
     return () => subscription.remove();
   }, []);
@@ -76,6 +78,7 @@ function Shell({ onLock }: { onLock: () => void }) {
   const path = usePathname();
   const today = formatDate(todayKey(), { weekday: 'short', month: 'short', day: 'numeric' });
   const current = routes.find(route => route.href === path) ?? routes[0];
+  const pageLabel = path.startsWith('/vehicles/') ? 'Vehicle details' : current.label;
   const [profile, setProfile] = useState(false);
 
   function navigation() {
@@ -118,7 +121,7 @@ function Shell({ onLock }: { onLock: () => void }) {
           {desktop ? <View style={[ui.row, { gap: 9 }]}>
             <Type style={{ color: colors.muted, fontSize: 13 }}>Operations</Type>
             <Icon name="right" size={15} color={colors.subtle} />
-            <Type weight="bold" style={{ fontSize: 13 }}>{current.label}</Type>
+            <Type weight="bold" style={{ fontSize: 13 }}>{pageLabel}</Type>
           </View> : <Brand dark={false} />}
           {desktop ? <View style={[ui.row, { gap: 16 }]}>
             <View style={[ui.row, { gap: 7 }]}>

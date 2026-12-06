@@ -39,6 +39,14 @@
         {
           "faceIDPermission": "Allow Ivory Fleet to verify access to the admin workspace."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Ivory Fleet to select photos for your vehicle records.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

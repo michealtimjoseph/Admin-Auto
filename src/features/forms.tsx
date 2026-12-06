@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Linking, Platform, Pressable, View } from 'react-native';
 
 import { addDays, addMonths, availableOn, conflictingEntry, daysBetween, entryAt, formatDate, isDate, monthStart, newId, parseCents, todayKey, weekStart, type BlockStatus, type ScheduleEntry, type Transaction, type Vehicle } from './model';
+import { discardVehiclePhoto, storeVehiclePhoto, vehiclePhotoUri } from './photo-files';
+import { pickVehiclePhoto } from './photo-gallery';
+import { VehiclePhoto } from './vehicle-photo';
 import { Button, colors, type Interaction, Feedback, Field, IconButton, OptionList, Segmented, Sheet, statusInfo, Type, ui, type Option } from './ui';
 import { useWorkspace } from './workspace';
 
@@ -11,13 +14,13 @@ function useSave(onClose: () => void) {
   const pending = useRef(false);
   const [error, setError] = useState('');
 
-  async function save(change: Parameters<typeof update>[0]) {
+  async function run(action: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError('');
     try {
-      await update(change);
+      await action();
       onClose();
     } catch (failure) {
       setError(failure instanceof InputError ? failure.message : 'Could not save the change. Please try again.');
@@ -26,7 +29,8 @@ function useSave(onClose: () => void) {
       setBusy(false);
     }
   }
-  return { busy, error, setError, save };
+  const save = (change: Parameters<typeof update>[0]) => run(() => update(change));
+  return { busy, error, setError, save, run };
 }
 
 class InputError extends Error {}
@@ -84,14 +88,42 @@ function InlineSelect({ label, options, value, onSelect }: { label: string; opti
 
 const optionsFor = (vehicles: Vehicle[]): Option[] => vehicles.map(item => ({ id: item.id, label: item.name + ' · ' + item.plate }));
 
-export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle: Vehicle | null; date: string; onClose: () => void; onSchedule: (vehicle: Vehicle) => void }) {
-  const { data } = useWorkspace();
+export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle: Vehicle | null; date: string; onClose: () => void; onSchedule?: (vehicle: Vehicle) => void }) {
+  const { data, update } = useWorkspace();
   const [name, setName] = useState(vehicle?.name ?? '');
   const [plate, setPlate] = useState(vehicle?.plate ?? '');
   const [category, setCategory] = useState(vehicle?.category ?? 'Sedan');
   const [release, setRelease] = useState(false);
+  const [photoDraft, setPhotoDraft] = useState<string | null>();
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const pickRequest = useRef(0);
+  const [photoError, setPhotoError] = useState('');
+  const [showPhotoSettings, setShowPhotoSettings] = useState(false);
+  const photoUri = photoDraft === undefined ? vehiclePhotoUri(vehicle?.photo) : photoDraft ?? undefined;
   const form = useSave(onClose);
   const entry = vehicle ? entryAt(data.schedule, vehicle.id, date) : undefined;
+
+  async function choosePhoto() {
+    const request = ++pickRequest.current;
+    // Some browsers do not report when their file chooser is dismissed.
+    setPickingPhoto(Platform.OS !== 'web');
+    setPhotoError('');
+    setShowPhotoSettings(false);
+    try {
+      const result = await pickVehiclePhoto();
+      if (pickRequest.current !== request) return;
+      if (result && 'denied' in result) {
+        setPhotoError(result.canAskAgain ? 'Allow photo access to choose a vehicle photo.' : 'Allow photo access in Settings to choose a vehicle photo.');
+        setShowPhotoSettings(!result.canAskAgain);
+      } else if (result) {
+        setPhotoDraft(result.uri);
+      }
+    } catch {
+      if (pickRequest.current === request) setPhotoError('Could not open or read that photo. Try selecting another image.');
+    } finally {
+      if (pickRequest.current === request) setPickingPhoto(false);
+    }
+  }
 
   function submit() {
     if (!name.trim() || !plate.trim() || !category.trim()) {
@@ -99,17 +131,47 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
       return;
     }
     const item = { id: vehicle?.id ?? newId(), name: name.trim(), plate: plate.trim().replace(/\s+/g, ' ').toUpperCase(), category: category.trim() };
-    form.save(current => {
-      const normalize = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (current.vehicles.some(other => other.id !== item.id && normalize(other.plate) === normalize(item.plate))) {
-        throw new InputError('A vehicle with that plate already exists.');
+    form.run(async () => {
+      let previousPhoto: string | undefined;
+      const storedPhoto = photoDraft ? await storeVehiclePhoto(photoDraft) : undefined;
+      try {
+        await update(current => {
+          const normalize = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (current.vehicles.some(other => other.id !== item.id && normalize(other.plate) === normalize(item.plate))) {
+            throw new InputError('A vehicle with that plate already exists.');
+          }
+          previousPhoto = current.vehicles.find(other => other.id === item.id)?.photo;
+          const saved = { ...item, photo: photoDraft === undefined ? previousPhoto : storedPhoto };
+          return { ...current, vehicles: vehicle ? current.vehicles.map(other => other.id === item.id ? saved : other) : [...current.vehicles, saved] };
+        });
+      } catch (error) {
+        discardVehiclePhoto(storedPhoto);
+        throw error;
       }
-      return { ...current, vehicles: vehicle ? current.vehicles.map(other => other.id === item.id ? item : other) : [...current.vehicles, item] };
+
+      if (photoDraft !== undefined) discardVehiclePhoto(previousPhoto);
     });
   }
 
-  return <Sheet title={vehicle ? 'Edit vehicle' : 'Add vehicle'} onClose={onClose}
-    footer={<><Button label="Cancel" onPress={onClose} disabled={form.busy} /><Button label={form.busy ? 'Saving…' : 'Save vehicle'} kind="primary" onPress={submit} disabled={form.busy} /></>}>
+  const busy = form.busy || pickingPhoto;
+
+  return <Sheet title={vehicle ? 'Edit vehicle' : 'Add vehicle'} onClose={() => { if (!busy) onClose(); }}
+    footer={<><Button label="Cancel" onPress={onClose} disabled={busy} /><Button label={form.busy ? 'Saving…' : 'Save vehicle'} kind="primary" onPress={submit} disabled={busy} /></>}>
+    <View style={{ gap: 8 }}>
+      <Type weight="bold" style={{ fontSize: 13 }}>Vehicle photo</Type>
+      {photoUri && <VehiclePhoto uri={photoUri} label="Vehicle photo preview" />}
+      <View style={ui.wrap}>
+        <Button
+          label={pickingPhoto ? 'Opening gallery…' : photoUri ? 'Change photo' : 'Choose from gallery'}
+          icon="photo" disabled={busy} onPress={choosePhoto}
+        />
+        {photoUri && <Button label="Remove photo" disabled={busy} onPress={() => { setPhotoDraft(null); setPhotoError(''); setShowPhotoSettings(false); }} />}
+        {showPhotoSettings && <Button label="Open Settings" disabled={busy} onPress={() => {
+          Linking.openSettings().catch(() => setPhotoError('Open Settings manually and allow photo access for Ivory Fleet.'));
+        }} />}
+      </View>
+      <Feedback error={photoError} />
+    </View>
     <Field label="Vehicle name" placeholder="e.g. Toyota Vios" value={name} onChangeText={setName} maxLength={55} />
     <View style={ui.wrap}>
       <Field label="Plate number" placeholder="e.g. NCA 4821" value={plate} onChangeText={setPlate} autoCapitalize="characters" maxLength={18} />
@@ -119,8 +181,8 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
       <Type weight="bold" style={{ fontSize: 13 }}>{formatDate(date, { month: 'short', day: 'numeric' })} status</Type>
       <View style={ui.wrap}>
         <Type weight="bold" style={{ color: statusInfo[entry?.status ?? 'available'].color }}>{statusInfo[entry?.status ?? 'available'].label}</Type>
-        <Button label="Update status" icon="edit" compact onPress={() => onSchedule(vehicle)} disabled={form.busy} />
-        {entry && <Button label={release ? 'Confirm available' : 'Mark available'} kind={release ? 'danger' : 'outline'} compact disabled={form.busy}
+        {onSchedule && <Button label="Update status" icon="edit" compact onPress={() => onSchedule(vehicle)} disabled={busy} />}
+        {entry && <Button label={release ? 'Confirm available' : 'Mark available'} kind={release ? 'danger' : 'outline'} compact disabled={busy}
           onPress={() => {
             if (!release) { setRelease(true); return; }
             form.save(current => ({ ...current, schedule: availableOn(current.schedule, vehicle.id, date) }));
