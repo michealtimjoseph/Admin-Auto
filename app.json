@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "Ivory Fleet",
+    "name": "Auto Fleet",
     "slug": "AdminAuto",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/ivory-icon.png",
+    "icon": "./assets/images/auto-fleet-icon.png",
     "scheme": "adminauto",
     "userInterfaceStyle": "light",
     "ios": {
@@ -12,24 +12,24 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#7951E3",
-        "foregroundImage": "./assets/images/ivory-foreground.png",
-        "monochromeImage": "./assets/images/ivory-foreground.png"
+        "backgroundColor": "#EEE8FC",
+        "foregroundImage": "./assets/images/auto-fleet-foreground.png",
+        "monochromeImage": "./assets/images/auto-fleet-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.ivoryfleet.admin"
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/images/ivory-favicon.png"
+      "favicon": "./assets/images/auto-fleet-icon.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#211730",
-          "image": "./assets/images/ivory-foreground.png",
+          "backgroundColor": "#EEE8FC",
+          "image": "./assets/images/auto-fleet-foreground.png",
           "imageWidth": 148
         }
       ],
@@ -37,17 +37,18 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow Ivory Fleet to verify access to the admin workspace."
+          "faceIDPermission": "Allow Auto Fleet to verify access to the admin workspace."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Ivory Fleet to select photos for your vehicle records.",
+          "photosPermission": "Allow Auto Fleet to select vehicle photos, a profile photo, or a payment QR.",
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

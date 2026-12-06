@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { DateNavigation } from './date-navigation';
 import { DateEditor, TransactionEditor } from './forms';
-import { addDays, addMonths, currency, dateRange, daysBetween, formatDate, isDate, monthStart, periodBounds, todayKey, totals, type Period, type Transaction } from './model';
+import { addDays, addMonths, currency, dateRange, daysBetween, formatDate, isDate, monthStart, periodBounds, totals, type Period, type Transaction } from './model';
 import { Screen } from './shell';
-import { Button, colors, type Interaction, Heading, Icon, IconButton, Metric, Segmented, Select, Type, ui } from './ui';
+import { TransactionExport } from './transaction-export';
+import { transactionsInRange, transactionTimeLabel } from './transactions';
+import { Button, colors, type Interaction, Heading, Icon, Metric, Select, Type, ui } from './ui';
+import { useToday } from './use-today';
 import { useWorkspace } from './workspace';
 
 const periods = ['Daily', 'Monthly', 'Yearly'] as const;
@@ -13,24 +17,23 @@ const expenseColor = '#CCAAEF';
 export function Financials({ initialPeriod, initialDate }: { initialPeriod: Period; initialDate: string }) {
   const { width } = useWindowDimensions();
   const stacked = width < 760;
-  const { data } = useWorkspace();
+  const { data, activeVehicles } = useWorkspace();
   const [period, setPeriod] = useState(initialPeriod);
   const [date, setDate] = useState(initialDate);
   const [vehicle, setVehicle] = useState('all');
   const [editor, setEditor] = useState<Transaction | null>();
   const [showDate, setShowDate] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [limit, setLimit] = useState(6);
   const { start, end } = periodBounds(date, period);
-  const selected = data.transactions
-    .filter(item => item.date >= start && item.date <= end && (vehicle === 'all' || item.vehicleId === vehicle))
-    .sort((first, second) => second.date.localeCompare(first.date));
-  const today = todayKey();
+  const selected = transactionsInRange(data.transactions, start, end, vehicle);
+  const today = useToday();
   const chartEnd = period === 'Monthly' && start === monthStart(today)
     ? selected.reduce((latest, entry) => entry.date > latest ? entry.date : latest, today)
     : end;
   const values = totals(selected);
   const margin = values.revenue ? Math.round(values.profit / values.revenue * 1000) / 10 : undefined;
-  const periodLabel = formatDate(date, period === 'Daily' ? { month: 'short', day: 'numeric', year: 'numeric' } : period === 'Monthly' ? { month: 'long', year: 'numeric' } : { year: 'numeric' });
+  const periodLabel = formatDate(date, period === 'Daily' ? { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' } : period === 'Monthly' ? { month: 'long', year: 'numeric' } : { year: 'numeric' });
 
   function setNewDate(key: string) {
     if (isDate(key)) { setDate(key); setLimit(6); }
@@ -42,21 +45,18 @@ export function Financials({ initialPeriod, initialDate }: { initialPeriod: Peri
 
   return <Screen>
     <Heading title="Financials" subtitle="Track fleet revenue, operating expenses, and net profit.">
-      <Button label="Add transaction" icon="plus" kind="primary" onPress={() => setEditor(null)} disabled={!data.vehicles.length} />
-    </Heading>
-    <View style={[ui.panel, styles.filters]}>
       <View style={ui.wrap}>
-        <Segmented options={periods} value={period} onChange={value => { setPeriod(value); setLimit(6); }} />
-        <View style={[ui.row, { gap: 4 }]}>
-          <IconButton icon="left" label="Previous reporting period" onPress={() => navigate(-1)} />
-          <Button icon="calendar" label={periodLabel} compact onPress={() => setShowDate(true)} />
-          <IconButton icon="right" label="Next reporting period" onPress={() => navigate(1)} />
-        </View>
+        <Button label="Export PDF" icon="download" onPress={() => setShowExport(true)} />
+        <Button label="Add transaction" icon="plus" kind="primary" onPress={() => setEditor(null)} disabled={!activeVehicles.length} />
       </View>
+    </Heading>
+    <DateNavigation options={periods} value={period} onChange={value => { setPeriod(value); setLimit(6); }}
+      dateLabel={periodLabel} stepLabel="reporting period" onNavigate={navigate}
+      onToday={() => setNewDate(today)} onChooseDate={() => setShowDate(true)}>
       <Select title="Filter by vehicle" value={vehicle} icon="car" onSelect={value => { setVehicle(value); setLimit(6); }} options={[
-        { id: 'all', label: 'All vehicles' }, ...data.vehicles.map(item => ({ id: item.id, label: item.name + ' · ' + item.plate })),
+        { id: 'all', label: 'All vehicles' }, ...data.vehicles.map(item => ({ id: item.id, label: item.name + ' · ' + item.plate + (item.archived ? ' · Archived' : '') })),
       ]} />
-    </View>
+    </DateNavigation>
     <View style={{ flexDirection: width < 480 ? 'column' : 'row', gap: 12 }}>
       <Metric label="Total revenue" value={currency(values.revenue)} description={`${selected.filter(item => item.kind === 'revenue').length} income transactions`}
         compact={width < 480} icon="upRight" background="#E4F5ED" foreground="#167053" />
@@ -106,14 +106,15 @@ export function Financials({ initialPeriod, initialDate }: { initialPeriod: Peri
       <View style={styles.transactionHead}>
         <Type weight="bold" style={[styles.columnLabel, { flex: 2 }]}>DESCRIPTION</Type>
         {!stacked && <Type weight="bold" style={[styles.columnLabel, { flex: 1.3 }]}>VEHICLE</Type>}
-        {!stacked && <Type weight="bold" style={[styles.columnLabel, { flex: 1 }]}>DATE</Type>}
+        {!stacked && <Type weight="bold" style={[styles.columnLabel, { flex: 1 }]}>DATE &amp; TIME</Type>}
         <Type weight="bold" style={[styles.columnLabel, { minWidth: 92, textAlign: 'right' }]}>AMOUNT</Type>
       </View>
       {selected.slice(0, limit).map(entry => {
         const car = data.vehicles.find(item => item.id === entry.vehicleId);
         const expense = entry.kind === 'expense';
+        const entryTime = transactionTimeLabel(entry.time);
         const entryDate = formatDate(entry.date, { month: 'short', day: 'numeric', year: 'numeric' });
-        return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Edit ${entry.description}, ${currency(entry.cents)}, ${entryDate}`}
+        return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Edit ${entry.description}, ${currency(entry.cents)}, ${entryDate}, ${entryTime}`}
           onPress={() => setEditor(entry)} style={({ hovered, pressed }: Interaction) => [styles.transaction, (hovered || pressed) && { backgroundColor: colors.background }]}>
           <View style={[ui.row, { flex: 2, gap: 8, minWidth: 0 }]}>
             <View style={[styles.transactionIcon, { backgroundColor: expense ? '#FFF1DA' : '#E4F5ED' }]}>
@@ -121,21 +122,28 @@ export function Financials({ initialPeriod, initialDate }: { initialPeriod: Peri
             </View>
             <View style={{ flex: 1, gap: 3 }}>
               <Type weight="bold" numberOfLines={1}>{entry.description}</Type>
-              {stacked && <Type style={ui.caption} numberOfLines={2}>{car?.name} · {entryDate}</Type>}
+              {stacked && <>
+                <Type style={ui.caption} numberOfLines={1}>{car?.name}</Type>
+                <Type style={ui.caption}>{entryDate} · {entryTime}</Type>
+              </>}
             </View>
           </View>
           {!stacked && <Type style={[ui.caption, { flex: 1.3 }]} numberOfLines={1}>{car?.name} · {car?.plate}</Type>}
-          {!stacked && <Type style={[ui.caption, { flex: 1 }]}>{entryDate}</Type>}
+          {!stacked && <View style={{ flex: 1 }}>
+            <Type style={ui.caption}>{entryDate}</Type>
+            <Type style={ui.caption}>{entryTime}</Type>
+          </View>}
           <Type weight="bold" style={{ minWidth: 92, textAlign: 'right', color: expense ? '#8B560B' : '#167053' }}>{expense ? '−' : '+'}{currency(entry.cents)}</Type>
         </Pressable>;
       })}
       {!selected.length && <View style={{ padding: 22, gap: 8, alignItems: 'center' }}>
         <Icon name="receipt" size={25} color={colors.purple} />
         <Type weight="bold">No transactions in this period</Type>
-        <Type style={[ui.caption, { textAlign: 'center' }]}>{data.vehicles.length ? 'Add a transaction or choose another date or vehicle.' : 'Add a vehicle in Fleet Schedule to record a transaction.'}</Type>
+        <Type style={[ui.caption, { textAlign: 'center' }]}>{activeVehicles.length ? 'Add a transaction or choose another date or vehicle.' : 'Choose another date or vehicle to view past transactions.'}</Type>
       </View>}
       {selected.length > limit && <View style={{ padding: 10, alignItems: 'center' }}><Button label="Show more transactions" compact onPress={() => setLimit(limit + 12)} /></View>}
     </View>
+    {showExport && <TransactionExport date={date} vehicle={vehicle} onClose={() => setShowExport(false)} />}
     {showDate && <DateEditor value={date} onSelect={setNewDate} onClose={() => setShowDate(false)} />}
     {editor !== undefined && <TransactionEditor transaction={editor ?? undefined} vehicleId={vehicle} date={date} onClose={() => setEditor(undefined)} />}
   </Screen>;
@@ -196,7 +204,6 @@ function Chart({ period, start, end, entries }: { period: Period; start: string;
 }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: 11 },
   chartCard: { padding: 17, gap: 15 },
   panelHeading: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   marginTrack: { height: 8, borderRadius: 5, backgroundColor: '#EEE8F8', overflow: 'hidden' },

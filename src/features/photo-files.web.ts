@@ -1,11 +1,11 @@
-export function vehiclePhotoUri(photo?: string) {
+export function photoUri(photo?: string, _folder?: string) {
   return photo;
 }
 
-export async function storeVehiclePhoto(uri: string) {
+export async function storePhoto(uri: string, _folder?: string) {
   return uri;
 }
 
-export function discardVehiclePhoto(_photo?: string) {
-  // In the browser preview photos are kept in memory with the vehicle records.
+export function discardPhoto(_photo?: string, _folder?: string) {
+  // In the browser preview photos are kept in memory with the workspace records.
 }

@@ -1,13 +1,16 @@
+import { Image } from 'expo-image';
 import { Link, router, Slot, usePathname } from 'expo-router';
 import { createContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authenticate, isPreview } from './access';
+import { AdminAvatar } from './admin-avatar';
 import { formatDate, todayKey } from './model';
+import { photoUri } from './photo-files';
 import { isPhotoGalleryOpen } from './photo-gallery';
 import { Button, colors, type Interaction, Feedback, Icon, IconButton, Type, ui } from './ui';
-import { WorkspaceProvider } from './workspace';
+import { useWorkspace, WorkspaceProvider } from './workspace';
 
 export const LockWorkspaceContext = createContext<(() => void) | null>(null);
 
@@ -19,9 +22,9 @@ const routes = [
 
 function Brand({ dark = true }: { dark?: boolean }) {
   return <View style={styles.brand}>
-    <View style={styles.mark}><Icon name="car" size={24} color="#FFFFFF" /></View>
+    <Image source={require('@/assets/images/auto-fleet-mark.png')} style={styles.mark} contentFit="contain" />
     <View style={{ gap: 1 }}>
-      <Type weight="bold" style={{ color: dark ? '#FFFFFF' : colors.ink, fontSize: 22, letterSpacing: -0.7, lineHeight: 24 }}>Ivory Fleet</Type>
+      <Type weight="bold" style={{ color: dark ? '#FFFFFF' : colors.ink, fontSize: 22, letterSpacing: -0.7, lineHeight: 24 }}>Auto Fleet</Type>
       <Type style={{ color: dark ? '#B8ACCA' : colors.muted, fontSize: 11 }}>Car Rental Operations</Type>
     </View>
   </View>;
@@ -75,13 +78,17 @@ export function AccessGate() {
 }
 
 function Shell({ onLock }: { onLock: () => void }) {
+  const { data } = useWorkspace();
+  const profileName = data.profile?.name ?? 'Administrator';
+  const profilePhoto = photoUri(data.profile?.photo, 'account-photos');
   const { width } = useWindowDimensions();
   const desktop = width >= 900;
   const path = usePathname();
   const today = formatDate(todayKey(), { weekday: 'short', month: 'short', day: 'numeric' });
   const vehicleDetails = path.startsWith('/vehicles/');
-  const current = routes.find(route => route.href === (vehicleDetails ? '/' : path));
-  const pageLabel = vehicleDetails ? 'Vehicle details' : current?.label ?? 'Account';
+  const activity = path === '/activity';
+  const current = routes.find(route => route.href === (vehicleDetails || activity ? '/' : path));
+  const pageLabel = vehicleDetails ? 'Vehicle details' : activity ? 'Pickups and returns' : current?.label ?? 'Account';
 
   function navigation() {
     return routes.map(route => {
@@ -110,9 +117,9 @@ function Shell({ onLock }: { onLock: () => void }) {
         </View>
         <Pressable onPress={() => router.navigate('/account')} accessibilityRole="button" accessibilityLabel="Open Account"
           style={({ hovered }: Interaction) => [styles.profile, hovered && { backgroundColor: '#302142' }]}>
-          <View style={styles.avatar}><Type weight="bold" style={{ color: '#F2E8FF', fontSize: 13 }}>AD</Type></View>
+          <AdminAvatar name={profileName} uri={profilePhoto} size={34} />
           <View style={{ flex: 1, gap: 2 }}>
-            <Type weight="bold" style={{ color: '#FFFFFF', fontSize: 13 }}>Administrator</Type>
+            <Type weight="bold" numberOfLines={2} style={{ color: '#FFFFFF', fontSize: 13 }}>{profileName}</Type>
             <Type style={{ color: colors.sidebarText, fontSize: 11 }}>{isPreview ? 'Demo workspace' : 'Local workspace'}</Type>
           </View>
           <Icon name="right" size={19} color={colors.sidebarText} />
@@ -133,7 +140,10 @@ function Shell({ onLock }: { onLock: () => void }) {
               <Icon name="shield" size={15} color={colors.purple} />
               <Type weight="bold" style={{ color: '#5635A5', fontSize: 11 }}>Admin workspace</Type>
             </View>
-          </View> : <IconButton icon="account" label="Open Account" onPress={() => router.navigate('/account')} />}
+          </View> : data.profile ? <Pressable accessibilityRole="button" accessibilityLabel="Open Account"
+            hitSlop={4} onPress={() => router.navigate('/account')}>
+            <AdminAvatar name={profileName} uri={profilePhoto} size={36} />
+          </Pressable> : <IconButton icon="account" label="Open Account" onPress={() => router.navigate('/account')} />}
         </View>
         <LockWorkspaceContext.Provider value={onLock}><Slot /></LockWorkspaceContext.Provider>
         {!desktop && <SafeAreaView edges={['bottom']} style={styles.mobileNavSafe}><View style={styles.mobileNavigation}>{navigation()}</View></SafeAreaView>}
@@ -156,13 +166,12 @@ const styles = StyleSheet.create({
   shell: { flex: 1, flexDirection: 'row' },
   sidebar: { width: 226, backgroundColor: colors.sidebar, paddingHorizontal: 16, paddingTop: 26, paddingBottom: 17, gap: 43 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  mark: { width: 41, height: 41, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#7951E3' },
+  mark: { width: 41, height: 41, borderRadius: 13, backgroundColor: colors.lavender },
   navGroup: { gap: 6 },
   navCaption: { paddingLeft: 11, paddingBottom: 6, fontSize: 10, letterSpacing: 1.4, color: '#9A8AAF' },
   desktopNav: { minHeight: 43, borderRadius: 9, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 11 },
   navDot: { width: 6, height: 6, marginLeft: 'auto', borderRadius: 3, backgroundColor: '#B695FF' },
   profile: { marginTop: 'auto', borderTopWidth: 1, borderColor: '#3F3053', minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 7 },
-  avatar: { width: 34, height: 34, borderRadius: 11, backgroundColor: '#51396F', alignItems: 'center', justifyContent: 'center' },
   main: { flex: 1, minWidth: 0, backgroundColor: colors.background },
   topbar: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.white, borderBottomWidth: 1, borderColor: colors.border, paddingHorizontal: 32 },
   mobileTop: { paddingHorizontal: 16 },

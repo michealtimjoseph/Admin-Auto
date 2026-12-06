@@ -7,7 +7,7 @@ export function isPhotoGalleryOpen() {
   return galleryOpen;
 }
 
-export async function pickVehiclePhoto(): Promise<{ uri: string } | { denied: true; canAskAgain: boolean } | null> {
+export async function pickPhoto(quality = 0.8): Promise<{ uri: string } | { denied: true; canAskAgain: boolean } | null> {
   if (galleryOpen) return null;
   galleryOpen = Platform.OS !== 'web';
   try {
@@ -19,7 +19,7 @@ export async function pickVehiclePhoto(): Promise<{ uri: string } | { denied: tr
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.8,
+      quality,
       base64: Platform.OS === 'web',
     });
     if (result.canceled) return null;

@@ -1,119 +1,135 @@
+import { router } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { addDays, addMonths, dateRange, daysBetween, entryAt, formatDate, monthStart, todayKey, weekStart, type ScheduleEntry, type Status, type Vehicle } from './model';
+import { DateNavigation } from './date-navigation';
+import { addDays, addMonths, dateRange, daysBetween, formatDate, isDate, monthStart, weekStart, type ScheduleEntry, type Status, type Vehicle } from './model';
 import { ScheduleEditor, VehicleEditor, DateEditor } from './forms';
 import { Screen } from './shell';
-import { Button, colors, type Interaction, font, Heading, Icon, IconButton, Metric, Segmented, Select, statusInfo, Type, ui } from './ui';
+import { Button, colors, type Interaction, font, Icon, Metric, Select, StatusTag, statusInfo, Type, ui } from './ui';
+import { useToday } from './use-today';
 import { useWorkspace } from './workspace';
 
 const statuses: Status[] = ['available', 'rented', 'maintenance', 'blocked'];
 const statusOptions = [{ id: 'all', label: 'All statuses' }, ...statuses.map(id => ({ id, label: statusInfo[id].label }))];
-type Mode = 'Week' | 'Month';
+const modes = ['Day', 'Week', 'Month'] as const;
+type Mode = (typeof modes)[number];
 type Editor = { vehicleId?: string; date: string; entry?: ScheduleEntry };
 
 export function FleetSchedule() {
   const { width } = useWindowDimensions();
   const mobile = width < 650;
-  const today = todayKey();
-  const [date, setDate] = useState(today);
-  const [mode, setMode] = useState<Mode>('Week');
+  const today = useToday();
+  const [selectedDate, setDate] = useState<string>();
+  const [mode, setMode] = useState<Mode>('Day');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [editor, setEditor] = useState<Editor>();
-  const [vehicle, setVehicle] = useState<Vehicle | null>();
+  const [vehicle, setVehicle] = useState<Vehicle>();
   const [dateOpen, setDateOpen] = useState(false);
-  const { data } = useWorkspace();
+  const { data, activeVehicles } = useWorkspace();
 
+  const date = selectedDate ?? today;
+  const daily = mode === 'Day';
   const start = mode === 'Week' ? weekStart(date) : monthStart(date);
   const days = mode === 'Week' ? 7 : daysBetween(start, addMonths(start, 1));
   const end = addDays(start, days - 1);
-  const dateLabel = mode === 'Week' ? dateRange(start, end) : formatDate(start, { month: 'long', year: 'numeric' });
-  const dayStatuses = Object.fromEntries<Status>(data.vehicles.map(item => [item.id, entryAt(data.schedule, item.id, date)?.status ?? 'available']));
+  const dateLabel = daily
+    ? formatDate(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    : mode === 'Week' ? dateRange(start, end) : formatDate(start, { month: 'long', year: 'numeric' });
+  const dayEntries = new Map(data.schedule.filter(entry => entry.start <= date && entry.end >= date).map(entry => [entry.vehicleId, entry]));
+  const dayStatuses = Object.fromEntries<Status>(activeVehicles.map(item => [item.id, dayEntries.get(item.id)?.status ?? 'available']));
   const query = search.toLowerCase().trim();
-  const visible = data.vehicles.filter(item => (status === 'all' || dayStatuses[item.id] === status)
+  const visible = activeVehicles.filter(item => (status === 'all' || dayStatuses[item.id] === status)
     && [item.name, item.plate, item.category].some(value => value.toLowerCase().includes(query)));
-  const stats = statuses.map(key => Object.values(dayStatuses).filter(value => value === key).length);
-  const ending = (key: Status) => data.schedule.filter(item => item.status === key && item.end === date).length;
-  const descriptions = [`of ${data.vehicles.length} fleet vehicles`, `${ending('rented')} due back this day`, `${ending('maintenance')} ending this day`, `${ending('blocked')} ending this day`];
+  const ending = (key: Status) => data.schedule.filter(item => item.status === key && item.end === date && activeVehicles.some(vehicle => vehicle.id === item.vehicleId)).length;
+  const descriptions = [`of ${activeVehicles.length} fleet vehicles`, `${ending('rented')} due back this day`, `${ending('maintenance')} ending this day`, `${ending('blocked')} ending this day`];
 
   function navigate(direction: number) {
-    const next = mode === 'Week' ? addDays(date, direction * 7) : addMonths(date, direction);
-    if (next >= '1900-01-01' && next <= '9998-12-31') setDate(next);
+    const next = mode === 'Month' ? addMonths(date, direction) : addDays(date, direction * (mode === 'Week' ? 7 : 1));
+    if (isDate(next)) setDate(next);
   }
 
   return <Screen>
-    <Heading title="Fleet Schedule" subtitle="Manage rentals, maintenance, and vehicle availability.">
-      <View style={ui.wrap}>
-        <Button label="Add vehicle" icon="car" onPress={() => setVehicle(null)} />
-        <Button label="Block dates" icon="plus" kind="primary" disabled={!data.vehicles.length} onPress={() => setEditor({ date })} />
+    <View style={styles.heading}>
+      <Type accessibilityRole="header" weight="bold" style={styles.title}>Fleet Schedule</Type>
+      <Button label="Block dates" icon="plus" kind="primary" disabled={!activeVehicles.length} onPress={() => setEditor({ date })} />
+    </View>
+    <DateNavigation options={modes} value={mode} onChange={setMode} dateLabel={dateLabel}
+      stepLabel={mode.toLowerCase()} onNavigate={navigate} onToday={() => setDate(undefined)}
+      onChooseDate={() => setDateOpen(true)} />
+
+    {daily ? (
+      activeVehicles.length > 0 ? <View style={[ui.panel, styles.dayList]}>
+        {activeVehicles.map((item, index) => {
+          const entry = dayEntries.get(item.id);
+          const currentStatus = dayStatuses[item.id];
+          return <Pressable key={item.id} onPress={() => setEditor({ vehicleId: item.id, date, entry })}
+            accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.plate}, ${statusInfo[currentStatus].label}. ${entry ? 'Edit schedule entry' : 'Block dates'}`}
+            style={({ pressed, hovered }: Interaction) => [
+              styles.dayVehicle, index > 0 && styles.dayDivider, (pressed || hovered) && { backgroundColor: colors.background },
+            ]}>
+            <View style={styles.vehicleIcon}><Icon name="car" size={19} color="#685781" /></View>
+            <View style={styles.dayIdentity}>
+              <Type weight="bold" style={styles.dayName} numberOfLines={2}>{item.name}</Type>
+              <Type style={ui.caption} numberOfLines={1}>{item.plate}</Type>
+            </View>
+            <View><StatusTag value={currentStatus} /></View>
+            <Icon name="right" size={19} color={colors.purple} />
+          </Pressable>;
+        })}
+      </View> : <View style={[ui.panel, styles.empty]}>
+        <View style={[ui.tile, { backgroundColor: colors.lavender }]}><Icon name="car" color={colors.purple} /></View>
+        <Type weight="bold">No vehicles in your fleet</Type>
+        <Button label="Open Account" endIcon="right" onPress={() => router.navigate('/account')} />
       </View>
-    </Heading>
-    <View style={{ gap: 10 }}>
-      <View style={styles.overview}>
-        <Type weight="bold" style={styles.overviewTitle}>Availability overview</Type>
-        <Type style={ui.caption}>{date === today ? 'Today, ' : ''}{formatDate(date, { month: 'short', day: 'numeric' })}</Type>
-      </View>
+    ) : <>
       <View style={[styles.metrics, mobile && { flexDirection: 'column', gap: 9 }]}>
         {[statuses.slice(0, 2), statuses.slice(2)].map((group, groupIndex) => <View key={group[0]} style={styles.metricPair}>
-          {group.map((key, index) => <Metric key={key} {...statusInfo[key]} label={statusInfo[key].label} value={stats[groupIndex * 2 + index]}
+          {group.map((key, index) => <Metric key={key} {...statusInfo[key]} label={statusInfo[key].label}
+            value={Object.values(dayStatuses).filter(value => value === key).length}
             description={descriptions[groupIndex * 2 + index]} background={statusInfo[key].bg} foreground={statusInfo[key].color}
             selected={key === status} compact={mobile} onPress={() => setStatus(key === status ? 'all' : key)} />)}
         </View>)}
       </View>
-    </View>
-    <View style={[ui.panel, { overflow: 'hidden' }]}>
-      <View style={styles.cardHeader}>
-        <View style={[ui.row, { flexGrow: 1, justifyContent: 'space-between', gap: 5 }, mobile && { width: '100%' }]}>
-          <View style={{ gap: 3 }}>
+      <View style={[ui.panel, { overflow: 'hidden' }]}>
+        <View style={styles.cardHeader}>
+          <View style={{ gap: 3, flexGrow: 1 }}>
             <Type weight="bold" accessibilityRole="header" style={ui.section}>Fleet calendar</Type>
             <Type style={ui.caption}>{visible.length} {visible.length === 1 ? 'vehicle' : 'vehicles'} · {mode === 'Week' ? 'Weekly' : 'Monthly'} timeline</Type>
           </View>
-          {mobile && <Segmented options={['Week', 'Month']} value={mode} onChange={setMode} />}
-        </View>
-        <View style={ui.wrap}>
-          <View style={[styles.search, mobile && { width: 163 }]}>
-            <Icon name="search" size={17} />
-            <TextInput accessibilityLabel="Search vehicles" value={search} onChangeText={setSearch} placeholder="Search vehicles…" placeholderTextColor={colors.subtle} style={styles.searchInput} />
-            {!!search && <Pressable onPress={() => setSearch('')} accessibilityRole="button" accessibilityLabel="Clear vehicle search"><Icon name="close" size={16} /></Pressable>}
+          <View style={ui.wrap}>
+            <View style={[styles.search, mobile && { width: 163 }]}>
+              <Icon name="search" size={17} />
+              <TextInput accessibilityLabel="Search vehicles" value={search} onChangeText={setSearch} placeholder="Search vehicles…" placeholderTextColor={colors.subtle} style={styles.searchInput} />
+              {!!search && <Pressable onPress={() => setSearch('')} accessibilityRole="button" accessibilityLabel="Clear vehicle search"><Icon name="close" size={16} /></Pressable>}
+            </View>
+            <Select title="Vehicle status on selected date" options={statusOptions} value={status} onSelect={setStatus} icon="filter" />
           </View>
-          <Select title="Vehicle status on selected date" options={statusOptions} value={status} onSelect={setStatus} icon="filter" />
         </View>
-      </View>
-      <View style={styles.toolbar}>
-        <View style={ui.wrap}>
-          <View style={[ui.row, { gap: 4 }]}>
-            <IconButton icon="left" label={`Previous ${mode.toLowerCase()}`} onPress={() => navigate(-1)} />
-            <IconButton icon="right" label={`Next ${mode.toLowerCase()}`} onPress={() => navigate(1)} />
+        {visible.length > 0 ? <Timeline vehicles={visible} dayStatuses={dayStatuses} date={date} today={today} start={start} end={end} days={days}
+          schedule={data.schedule} setDate={setDate} onVehicle={setVehicle} onEntry={setEditor} /> :
+          <View style={styles.empty}>
+            <Type weight="bold">{activeVehicles.length ? 'No vehicles match your filters' : 'No vehicles in your fleet'}</Type>
+            <Button label={activeVehicles.length ? 'Clear filters' : 'Open Account'} compact onPress={() => {
+              if (activeVehicles.length) { setStatus('all'); setSearch(''); }
+              else router.navigate('/account');
+            }} />
+          </View>}
+        <View style={styles.legend}>
+          <View style={[ui.wrap, { columnGap: 16 }]}>
+            {statuses.map(key => <View key={key} style={[ui.row, { gap: 6 }]}>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusInfo[key].dot }} />
+              <Type style={ui.caption}>{statusInfo[key].label}</Type>
+            </View>)}
           </View>
-          <Button icon={mobile ? undefined : "calendar"} label={dateLabel} onPress={() => setDateOpen(true)} compact kind="ghost" />
-          <Button label="Today" compact onPress={() => setDate(today)} />
+          {!mobile && <View style={[ui.row, { gap: 6 }]}><Icon name="info" size={15} /><Type style={ui.caption}>Select a date or booking to edit</Type></View>}
         </View>
-        {!mobile && <Segmented options={['Week', 'Month']} value={mode} onChange={setMode} />}
       </View>
-      {visible.length > 0 ? <Timeline vehicles={visible} dayStatuses={dayStatuses} date={date} today={today} start={start} end={end} days={days}
-        schedule={data.schedule} setDate={setDate} onVehicle={setVehicle} onEntry={setEditor} /> :
-        <View style={styles.empty}>
-          <View style={[ui.tile, { backgroundColor: colors.lavender }]}><Icon name="car" color={colors.purple} /></View>
-          <Type weight="bold">{data.vehicles.length ? 'No vehicles match your filters' : 'Add your first vehicle'}</Type>
-          <Button label={data.vehicles.length ? 'Clear filters' : 'Add vehicle'} compact onPress={() => {
-            if (data.vehicles.length) { setStatus('all'); setSearch(''); }
-            else setVehicle(null);
-          }} />
-        </View>}
-      <View style={styles.legend}>
-        <View style={[ui.wrap, { columnGap: 16 }]}>
-          {statuses.map(key => <View key={key} style={[ui.row, { gap: 6 }]}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusInfo[key].dot }} />
-            <Type style={ui.caption}>{statusInfo[key].label}</Type>
-          </View>)}
-        </View>
-        {!mobile && <View style={[ui.row, { gap: 6 }]}><Icon name="info" size={15} /><Type style={ui.caption}>Select a date or booking to edit</Type></View>}
-      </View>
-    </View>
+    </>}
     {editor && <ScheduleEditor {...editor} onClose={() => setEditor(undefined)} />}
-    {vehicle !== undefined && <VehicleEditor vehicle={vehicle} date={date} onClose={() => setVehicle(undefined)}
-      onSchedule={item => { setEditor({ vehicleId: item.id, date, entry: entryAt(data.schedule, item.id, date) }); setVehicle(undefined); }} />}
+    {vehicle && <VehicleEditor vehicle={vehicle} date={date} onClose={() => setVehicle(undefined)}
+      onSchedule={item => { setEditor({ vehicleId: item.id, date, entry: dayEntries.get(item.id) }); setVehicle(undefined); }} />}
     {dateOpen && <DateEditor value={date} onSelect={setDate} onClose={() => setDateOpen(false)} />}
   </Screen>;
 }
@@ -198,14 +214,18 @@ function Timeline({ vehicles, schedule, dayStatuses, date, today, start, end, da
 }
 
 const styles = StyleSheet.create({
-  overview: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  overviewTitle: { fontSize: 13, color: '#4E445F' },
+  heading: { ...ui.row, flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
+  title: { fontSize: 29, lineHeight: 36, letterSpacing: -1.1 },
+  dayList: { overflow: 'hidden' },
+  dayVehicle: { ...ui.row, gap: 8, minHeight: 58, paddingHorizontal: 12, paddingVertical: 9 },
+  dayDivider: { borderTopWidth: 1, borderColor: colors.grid },
+  dayIdentity: { flex: 1, minWidth: 0, gap: 3 },
+  dayName: { fontSize: 14, lineHeight: 18 },
   metrics: { flexDirection: 'row', gap: 12 },
   metricPair: { flex: 1, flexDirection: 'row', gap: 12 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingHorizontal: 17, paddingVertical: 12 },
   search: { width: 186, flexDirection: 'row', alignItems: 'center', minHeight: 36, borderColor: colors.border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 9, gap: 6 },
   searchInput: { flex: 1, minWidth: 0, minHeight: 32, fontFamily: font.regular, color: colors.ink, fontSize: 12 },
-  toolbar: { borderTopWidth: 1, borderColor: colors.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 9, paddingHorizontal: 17, paddingVertical: 8 },
   timeline: { flexDirection: 'row', borderTopWidth: 1, borderColor: colors.grid },
   timelineHeader: { backgroundColor: '#FAF8FD' },
   vehicleHeader: { height: 55, justifyContent: 'center', paddingHorizontal: 17, borderBottomWidth: 1, borderRightWidth: 1, borderColor: colors.grid },

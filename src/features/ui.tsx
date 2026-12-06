@@ -11,8 +11,8 @@ export const colors = {
 export const font = { regular: 'DMRegular', medium: 'DMMedium', bold: 'DMBold' };
 
 const glyphs = {
-  account: 0xe853, home: 0xe88a, car: 0xe531, photo: 0xe3f4, calendar: 0xebcc, chart: 0xe26b, plus: 0xe145, left: 0xe314, right: 0xe315,
-  down: 0xe313, search: 0xe8b6, filter: 0xef4f, check: 0xe86c, key: 0xe73c, tools: 0xe869,
+  account: 0xe853, qr: 0xef6b, home: 0xe88a, car: 0xe531, photo: 0xe3f4, calendar: 0xebcc, chart: 0xe26b, plus: 0xe145, minus: 0xe15b, left: 0xe314, right: 0xe315,
+  download: 0xf090, down: 0xe313, search: 0xe8b6, filter: 0xef4f, check: 0xe86c, key: 0xe73c, tools: 0xe869,
   lock: 0xe897, close: 0xe5cd, grid: 0xe8f0, cash: 0xe227, upRight: 0xe5c8, downRight: 0xe5db,
   wallet: 0xf041, clock: 0xe8b5, more: 0xe5d3, edit: 0xe3c9, receipt: 0xef6e, list: 0xe8ef,
   garage: 0xf011, shield: 0xe8e8, info: 0xe88e, logout: 0xe9ba,
@@ -34,6 +34,14 @@ export const statusInfo: Record<Status, { label: string; color: string; bg: stri
   maintenance: { label: 'Maintenance', color: '#8B560B', bg: '#FFF1DA', dot: '#D49839', icon: 'tools' },
   blocked: { label: 'Blocked', color: '#5C536F', bg: '#ECE9F2', dot: '#958AA8', icon: 'lock' },
 };
+
+export function StatusTag({ value }: { value: Status }) {
+  const status = statusInfo[value];
+  return <View style={[styles.status, { backgroundColor: status.bg }]}>
+    <View style={[styles.statusDot, { backgroundColor: status.dot }]} />
+    <Type weight="bold" style={{ color: status.color, fontSize: 12 }}>{status.label}</Type>
+  </View>;
+}
 
 export const ui = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
@@ -63,9 +71,9 @@ export function Button({ label, icon, endIcon, onPress, kind = 'outline', compac
   </Pressable>;
 }
 
-export function IconButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
-    style={({ pressed, hovered }: Interaction) => [styles.iconButton, { backgroundColor: pressed || hovered ? colors.lavender : colors.white }]}>
+export function IconButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} hitSlop={4}
+    style={({ pressed, hovered }: Interaction) => [styles.iconButton, { backgroundColor: pressed || hovered ? colors.lavender : colors.white }, disabled && { opacity: 0.45 }]}>
     <Icon name={icon} size={19} />
   </Pressable>;
 }
@@ -170,6 +178,8 @@ export function Feedback({ error }: { error: string }) {
 }
 
 const styles = StyleSheet.create({
+  status: { ...ui.row, alignSelf: 'flex-start', borderRadius: 20, paddingVertical: 3, paddingHorizontal: 7, gap: 5 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 12, borderWidth: 1, borderRadius: 9 },
   iconButton: { width: 36, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   segmented: { flexDirection: 'row', alignItems: 'center', padding: 3, borderRadius: 9, backgroundColor: '#F2EFF7', gap: 2 },

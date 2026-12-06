@@ -1,36 +1,45 @@
-# Ivory Fleet
+# Auto Fleet
 
-Ivory Fleet is an internal admin-only mobile application for managing a car rental fleet. It runs on Expo and React Native.
+Auto Fleet is the internal fleet and finance app for Ivory Car Rentals. It uses Expo SDK 58, React Native, and Expo Router. Business dates and transaction times use Asia/Manila, and amounts are in Philippine pesos.
 
-- **Fleet Schedule** shows a weekly or monthly timeline. Add vehicles, select a day to view its availability, and create or edit rental, maintenance, and blocked periods. The app rejects overlapping entries for a vehicle. Use **Mark available** on a vehicle to release the selected day.
-- **Financials** totals revenue and operating expenses from dated entries and calculates net profit as revenue minus expenses. Filter by day, month, or year and by vehicle. Record rental payments and expenses with **Add transaction**.
+- **Home** shows today’s date, the earnings chart, pickups and returns, and vehicle cards that open vehicle details.
+- **Schedule** shows availability by day, week, or month. Calendar pickers show rented, maintenance, and blocked dates in distinct colors and prevent overlapping reservations for the same vehicle.
+- **Financials** shows revenue, expenses, and net profit for a day, month, or year. Filter by vehicle, record transactions with a time, and export a seven-day or monthly PDF.
+- **Account** manages the admin name and photo, the BPI receiving QR, and vehicle additions and removals.
 
-The workspace uses Philippine pesos and the Asia/Manila business date.
+## Run locally
 
-## Browser preview
+Use npm and a Node.js version supported by the project’s Expo and React Native packages. The handoff checks used Node.js 26.8.1 and npm 11.19.1. Run commands from the `AdminAuto` directory containing `package.json`.
 
 ```sh
 npm ci
 npm run web
 ```
 
-The preview opens with eight sample vehicles. Changes are temporary and reset when the page reloads.
+The browser preview opens with eight sample vehicles and resets on reload. Use it for demos and UI work with sample data.
 
-## Native app
-
-Run a development build on an iOS or Android device configured with a passcode or supported biometrics.
-
-```sh
-npx expo run:ios --device
-# or
-npx expo run:android --device
-```
-
-The native workspace starts empty, requires device authentication, locks when backgrounded, and stores records in on-device SQLite. It is designed for a single administrator on a managed device. A shared fleet across multiple devices requires organizational sign-in and a shared backend.
+For native verification, install an internal build on a device with a passcode or supported biometrics. The installed app starts with an empty workspace and retains its records on that device. See the [release guide](docs/RELEASE.md) for build instructions and device checks.
 
 ## Checks
 
 ```sh
 npm run lint
 npx tsc --noEmit
+npx expo export --platform all --output-dir dist
 ```
+
+The export command checks that the iOS, Android, and web JavaScript bundles can be produced. Signed installable builds are created with Expo Build.
+
+## Project map
+
+| Location | Contents |
+| --- | --- |
+| [src/app](src/app) | Expo Router routes for Home, vehicle details, activity, Schedule, Financials, and Account |
+| [src/features/shell.tsx](src/features/shell.tsx) | Branding, navigation, and the workspace lock |
+| [src/features/model.ts](src/features/model.ts) | Data types, Manila business dates, schedule rules, and finance calculations |
+| [src/features/workspace.tsx](src/features/workspace.tsx) | Shared workspace state and serialized writes |
+| [src/features/storage.ts](src/features/storage.ts) | Native SQLite storage. The `.web.ts` companion uses demo data |
+| [src/features/transaction-report.ts](src/features/transaction-report.ts) | PDF report content and totals |
+| [app.json](app.json) | Expo configuration, app identifiers, icons, and native permissions |
+
+Read the [admin guide](docs/ADMIN-GUIDE.md) for daily operations and the [release guide](docs/RELEASE.md) for maintenance and handoff.

@@ -1,10 +1,10 @@
 import { createContext, type ReactNode, useContext, useRef, useState } from 'react';
 
-import { type Workspace } from './model';
+import { type Vehicle, type Workspace } from './model';
 import { readWorkspace, writeWorkspace } from './storage';
 
 type Update = (current: Workspace) => Workspace;
-const WorkspaceContext = createContext<{ data: Workspace; update: (modify: Update) => Promise<void> } | null>(null);
+const WorkspaceContext = createContext<{ data: Workspace; activeVehicles: Vehicle[]; update: (modify: Update) => Promise<void> } | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState(readWorkspace);
@@ -22,7 +22,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return write;
   }
 
-  return <WorkspaceContext.Provider value={{ data, update }}>{children}</WorkspaceContext.Provider>;
+  const activeVehicles = data.vehicles.filter(vehicle => !vehicle.archived);
+  return <WorkspaceContext.Provider value={{ data, activeVehicles, update }}>{children}</WorkspaceContext.Provider>;
 }
 
 export function useWorkspace() {

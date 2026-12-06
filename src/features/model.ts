@@ -1,9 +1,16 @@
-export type Vehicle = { id: string; name: string; plate: string; category: string; photo?: string };
+export type Vehicle = { id: string; name: string; plate: string; category: string; photo?: string; archived?: boolean };
 export type BlockStatus = 'rented' | 'maintenance' | 'blocked';
 export type Status = 'available' | BlockStatus;
 export type ScheduleEntry = { id: string; vehicleId: string; status: BlockStatus; start: string; end: string; note: string };
-export type Transaction = { id: string; vehicleId: string; kind: 'revenue' | 'expense'; date: string; cents: number; description: string };
-export type Workspace = { vehicles: Vehicle[]; schedule: ScheduleEntry[]; transactions: Transaction[] };
+export type Transaction = { id: string; vehicleId: string; kind: 'revenue' | 'expense'; date: string; time?: string; cents: number; description: string };
+export type AdminProfile = { name: string; photo?: string };
+export type Workspace = {
+  vehicles: Vehicle[];
+  schedule: ScheduleEntry[];
+  transactions: Transaction[];
+  profile?: AdminProfile;
+  bpiQr?: string;
+};
 export type Period = 'Daily' | 'Monthly' | 'Yearly';
 
 export const emptyWorkspace: Workspace = { vehicles: [], schedule: [], transactions: [] };
@@ -132,6 +139,7 @@ export function demoWorkspace(): Workspace {
     const descriptions = expense ? ['Fuel and tolls', 'Preventive maintenance', 'Vehicle cleaning'] : ['Rental payment', 'Rental extension', 'Rental payment'];
     return {
       id: 'tx-' + index, vehicleId: vehicles[(index * 5) % vehicles.length].id, date,
+      time: index % 5 ? `${String(8 + index % 10).padStart(2, '0')}:${String(index % 4 * 15).padStart(2, '0')}` : undefined,
       kind: expense ? 'expense' : 'revenue',
       cents: (expense ? 450 + ((index * 352) % 1950) : 2600 + ((index * 1278) % 6100)) * 100,
       description: descriptions[Math.floor(index / 3) % descriptions.length],

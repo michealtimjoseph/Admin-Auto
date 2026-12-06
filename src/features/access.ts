@@ -7,7 +7,7 @@ export async function authenticate() {
     return 'Set up a device passcode or biometrics to open the workspace.';
   }
   const result = await LocalAuthentication.authenticateAsync({
-    promptMessage: 'Unlock Ivory Fleet',
+    promptMessage: 'Unlock Auto Fleet',
     fallbackLabel: 'Use device passcode',
     disableDeviceFallback: false,
     biometricsSecurityLevel: 'strong',

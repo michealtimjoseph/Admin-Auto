@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { Linking, Platform, Pressable, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 
-import { addDays, addMonths, availableOn, conflictingEntry, daysBetween, entryAt, formatDate, isDate, monthStart, newId, parseCents, todayKey, weekStart, type BlockStatus, type ScheduleEntry, type Transaction, type Vehicle } from './model';
-import { discardVehiclePhoto, storeVehiclePhoto, vehiclePhotoUri } from './photo-files';
-import { pickVehiclePhoto } from './photo-gallery';
+import { CalendarDateButton, CalendarPicker } from './calendar-picker';
+import { availableOn, conflictingEntry, entryAt, formatDate, isDate, newId, parseCents, todayKey, type BlockStatus, type ScheduleEntry, type Transaction, type Vehicle } from './model';
+import { discardPhoto, storePhoto, photoUri } from './photo-files';
+import { pickPhoto } from './photo-gallery';
+import { currentTransactionTime, parseTransactionTime } from './transactions';
 import { VehiclePhoto } from './vehicle-photo';
-import { Button, colors, type Interaction, Feedback, Field, IconButton, OptionList, Segmented, Sheet, statusInfo, Type, ui, type Option } from './ui';
+import { Button, Feedback, Field, OptionList, Segmented, Sheet, StatusTag, statusInfo, Type, ui, type Option } from './ui';
 import { useWorkspace } from './workspace';
 
 function useSave(onClose: () => void) {
@@ -36,12 +38,8 @@ function useSave(onClose: () => void) {
 class InputError extends Error {}
 
 export function DateEditor({ value, onSelect, onClose }: { value: string; onSelect: (date: string) => void; onClose: () => void }) {
-  const [month, setMonth] = useState(monthStart(value));
   const [date, setDate] = useState(value);
   const [error, setError] = useState('');
-  const first = weekStart(month);
-  const last = addDays(addMonths(month, 1), -1);
-  const numberOfWeeks = Math.ceil((daysBetween(first, last) + 1) / 7);
 
   function choose(key: string) { onSelect(key); onClose(); }
 
@@ -49,28 +47,7 @@ export function DateEditor({ value, onSelect, onClose }: { value: string; onSele
     <Button label="Today" kind="ghost" onPress={() => choose(todayKey())} />
     <Button label="Go to date" kind="primary" onPress={() => isDate(date.trim()) ? choose(date.trim()) : setError('Enter a valid date in YYYY-MM-DD format.')} />
   </>}>
-    <View style={[ui.row, { justifyContent: 'space-between' }]}>
-      <IconButton icon="left" label="Previous calendar month" onPress={() => { if (month > '1900-01-01') setMonth(addMonths(month, -1)); }} />
-      <Type weight="bold">{formatDate(month, { month: 'long', year: 'numeric' })}</Type>
-      <IconButton icon="right" label="Next calendar month" onPress={() => { if (month < '9998-12-01') setMonth(addMonths(month, 1)); }} />
-    </View>
-    <View style={{ gap: 4 }}>
-      <View style={ui.row}>
-        {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(label => <Type key={label} weight="bold" style={[ui.caption, { flex: 1, textAlign: 'center' }]}>{label}</Type>)}
-      </View>
-      {Array.from({ length: numberOfWeeks }, (_, row) => <View key={row} style={ui.row}>
-        {Array.from({ length: 7 }, (_, index) => {
-          const key = addDays(first, row * 7 + index);
-          const selected = date === key;
-          return <Pressable key={key} disabled={!isDate(key)} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={key}
-            style={({ hovered }: Interaction) => ({ flex: 1, minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 7,
-              backgroundColor: selected ? colors.purple : hovered ? colors.lavender : colors.white })}
-            onPress={() => { setDate(key); setError(''); }}>
-            <Type weight="bold" style={{ color: selected ? colors.white : key.slice(0, 7) === month.slice(0, 7) ? colors.ink : colors.subtle }}>{Number(key.slice(-2))}</Type>
-          </Pressable>;
-        })}
-      </View>)}
-    </View>
+    <CalendarPicker value={isDate(date) ? date : value} onSelect={key => { setDate(key); setError(''); }} />
     <Field label="Date" placeholder="YYYY-MM-DD" autoCorrect={false} maxLength={10} value={date} onChangeText={setDate} />
     <Feedback error={error} />
   </Sheet>;
@@ -88,6 +65,38 @@ function InlineSelect({ label, options, value, onSelect }: { label: string; opti
 
 const optionsFor = (vehicles: Vehicle[]): Option[] => vehicles.map(item => ({ id: item.id, label: item.name + ' · ' + item.plate }));
 
+export function RemoveVehicle({ onClose }: { onClose: () => void }) {
+  const { activeVehicles } = useWorkspace();
+  const [selected, setSelected] = useState('');
+  const form = useSave(onClose);
+  const vehicle = activeVehicles.find(item => item.id === selected);
+
+  function confirm() {
+    if (!vehicle) return;
+    form.save(current => {
+      if (current.schedule.some(entry => entry.vehicleId === vehicle.id && entry.status === 'rented' && entry.end >= todayKey())) {
+        throw new InputError('Resolve this vehicle’s current or upcoming rentals in Schedule before removing it.');
+      }
+      return {
+        ...current,
+        vehicles: current.vehicles.map(item => item.id === vehicle.id ? { ...item, archived: true } : item),
+      };
+    });
+  }
+
+  return <Sheet title="Remove vehicle" onClose={() => { if (!form.busy) onClose(); }}
+    subtitle="Remove a vehicle from the active fleet. Its transactions stay in Financials."
+    footer={<>
+      <Button label="Cancel" onPress={onClose} disabled={form.busy} />
+      <Button label={form.busy ? 'Removing…' : 'Confirm removal'} kind="danger" disabled={!vehicle || form.busy} onPress={confirm} />
+    </>}>
+    {form.busy && vehicle
+      ? <Type>{vehicle.name} · {vehicle.plate}</Type>
+      : <OptionList options={optionsFor(activeVehicles)} value={selected} onSelect={id => { setSelected(id); form.setError(''); }} />}
+    <Feedback error={form.error} />
+  </Sheet>;
+}
+
 export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle: Vehicle | null; date: string; onClose: () => void; onSchedule?: (vehicle: Vehicle) => void }) {
   const { data, update } = useWorkspace();
   const [name, setName] = useState(vehicle?.name ?? '');
@@ -99,7 +108,7 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
   const pickRequest = useRef(0);
   const [photoError, setPhotoError] = useState('');
   const [showPhotoSettings, setShowPhotoSettings] = useState(false);
-  const photoUri = photoDraft === undefined ? vehiclePhotoUri(vehicle?.photo) : photoDraft ?? undefined;
+  const previewUri = photoDraft === undefined ? photoUri(vehicle?.photo) : photoDraft ?? undefined;
   const form = useSave(onClose);
   const entry = vehicle ? entryAt(data.schedule, vehicle.id, date) : undefined;
 
@@ -110,7 +119,7 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
     setPhotoError('');
     setShowPhotoSettings(false);
     try {
-      const result = await pickVehiclePhoto();
+      const result = await pickPhoto();
       if (pickRequest.current !== request) return;
       if (result && 'denied' in result) {
         setPhotoError(result.canAskAgain ? 'Allow photo access to choose a vehicle photo.' : 'Allow photo access in Settings to choose a vehicle photo.');
@@ -133,11 +142,14 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
     const item = { id: vehicle?.id ?? newId(), name: name.trim(), plate: plate.trim().replace(/\s+/g, ' ').toUpperCase(), category: category.trim() };
     form.run(async () => {
       let previousPhoto: string | undefined;
-      const storedPhoto = photoDraft ? await storeVehiclePhoto(photoDraft) : undefined;
+      const storedPhoto = photoDraft ? await storePhoto(photoDraft) : undefined;
       try {
         await update(current => {
           const normalize = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-          if (current.vehicles.some(other => other.id !== item.id && normalize(other.plate) === normalize(item.plate))) {
+          if (vehicle && !current.vehicles.some(other => other.id === vehicle.id && !other.archived)) {
+            throw new InputError('This vehicle has been removed from the fleet.');
+          }
+          if (current.vehicles.some(other => !other.archived && other.id !== item.id && normalize(other.plate) === normalize(item.plate))) {
             throw new InputError('A vehicle with that plate already exists.');
           }
           previousPhoto = current.vehicles.find(other => other.id === item.id)?.photo;
@@ -145,11 +157,11 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
           return { ...current, vehicles: vehicle ? current.vehicles.map(other => other.id === item.id ? saved : other) : [...current.vehicles, saved] };
         });
       } catch (error) {
-        discardVehiclePhoto(storedPhoto);
+        discardPhoto(storedPhoto);
         throw error;
       }
 
-      if (photoDraft !== undefined) discardVehiclePhoto(previousPhoto);
+      if (photoDraft !== undefined) discardPhoto(previousPhoto);
     });
   }
 
@@ -159,15 +171,15 @@ export function VehicleEditor({ vehicle, date, onClose, onSchedule }: { vehicle:
     footer={<><Button label="Cancel" onPress={onClose} disabled={busy} /><Button label={form.busy ? 'Saving…' : 'Save vehicle'} kind="primary" onPress={submit} disabled={busy} /></>}>
     <View style={{ gap: 8 }}>
       <Type weight="bold" style={{ fontSize: 13 }}>Vehicle photo</Type>
-      {photoUri && <VehiclePhoto uri={photoUri} label="Vehicle photo preview" />}
+      {previewUri && <VehiclePhoto uri={previewUri} label="Vehicle photo preview" />}
       <View style={ui.wrap}>
         <Button
-          label={pickingPhoto ? 'Opening gallery…' : photoUri ? 'Change photo' : 'Choose from gallery'}
+          label={pickingPhoto ? 'Opening gallery…' : previewUri ? 'Change photo' : 'Choose from gallery'}
           icon="photo" disabled={busy} onPress={choosePhoto}
         />
-        {photoUri && <Button label="Remove photo" disabled={busy} onPress={() => { setPhotoDraft(null); setPhotoError(''); setShowPhotoSettings(false); }} />}
+        {previewUri && <Button label="Remove photo" disabled={busy} onPress={() => { setPhotoDraft(null); setPhotoError(''); setShowPhotoSettings(false); }} />}
         {showPhotoSettings && <Button label="Open Settings" disabled={busy} onPress={() => {
-          Linking.openSettings().catch(() => setPhotoError('Open Settings manually and allow photo access for Ivory Fleet.'));
+          Linking.openSettings().catch(() => setPhotoError('Open Settings manually and allow photo access for Auto Fleet.'));
         }} />}
       </View>
       <Feedback error={photoError} />
@@ -198,21 +210,48 @@ const blockLabels = ['Blocked', 'Rented', 'Maintenance'] as const;
 const statusByLabel = { Blocked: 'blocked', Rented: 'rented', Maintenance: 'maintenance' } as const;
 
 export function ScheduleEditor({ date, vehicleId, entry, onClose }: { date: string; vehicleId?: string; entry?: ScheduleEntry; onClose: () => void }) {
-  const { data } = useWorkspace();
-  const [vehicle, setVehicle] = useState(entry?.vehicleId ?? vehicleId ?? data.vehicles[0]?.id ?? '');
+  const { data, activeVehicles } = useWorkspace();
+  const [vehicle, setVehicle] = useState(entry?.vehicleId ?? vehicleId ?? activeVehicles[0]?.id ?? '');
   const [status, setStatus] = useState<BlockStatus>(entry?.status ?? 'blocked');
   const [start, setStart] = useState(entry?.start ?? date);
   const [end, setEnd] = useState(entry?.end ?? date);
+  const [pickingDate, setPickingDate] = useState<'start' | 'end'>();
   const [note, setNote] = useState(entry?.note ?? '');
   const [removing, setRemoving] = useState(false);
   const form = useSave(onClose);
+  const occupied = data.schedule.filter(item => item.vehicleId === vehicle && item.id !== entry?.id)
+    .sort((first, second) => first.start.localeCompare(second.start));
+  const nextOccupied = occupied.find(item => item.end >= start);
+  const crossesOccupied = !!nextOccupied && nextOccupied.start <= end;
+
+  function unavailableDate(value: string) {
+    const booked = occupied.find(item => item.start <= value && item.end >= value);
+    if (booked) return { reason: booked.status, status: booked.status };
+    if (pickingDate === 'end' && nextOccupied && value >= start && value >= nextOccupied.start) {
+      return { reason: 'range crosses an unavailable date' };
+    }
+  }
+
+  function chooseDate(value: string) {
+    if (pickingDate === 'start') {
+      setStart(value);
+      if (end === start || end < value || occupied.some(item => item.start <= end && item.end >= value)) setEnd(value);
+    } else {
+      setEnd(value);
+    }
+    setPickingDate(undefined);
+    form.setError('');
+  }
 
   function submit() {
-    const candidate = { id: entry?.id ?? newId(), vehicleId: vehicle, status, start: start.trim(), end: end.trim(), note: note.trim() };
+    const candidate = { id: entry?.id ?? newId(), vehicleId: vehicle, status, start, end, note: note.trim() };
     if (!candidate.vehicleId) { form.setError('Select a vehicle.'); return; }
-    if (!isDate(candidate.start) || !isDate(candidate.end)) { form.setError('Use valid dates in YYYY-MM-DD format.'); return; }
+    if (!isDate(candidate.start) || !isDate(candidate.end)) { form.setError('Choose a valid start and end date.'); return; }
     if (candidate.end < candidate.start) { form.setError('End date must be on or after the start date.'); return; }
     form.save(current => {
+      if (!current.vehicles.some(item => item.id === vehicle && !item.archived)) {
+        throw new InputError('Choose a vehicle from the active fleet.');
+      }
       const overlap = conflictingEntry(current.schedule, candidate);
       if (overlap) throw new InputError(`This vehicle is already marked ${overlap.status} from ${overlap.start} through ${overlap.end}.`);
       return { ...current, schedule: [...current.schedule.filter(item => item.id !== candidate.id), candidate] };
@@ -226,16 +265,32 @@ export function ScheduleEditor({ date, vehicleId, entry, onClose }: { date: stri
         form.save(current => ({ ...current, schedule: current.schedule.filter(item => item.id !== entry.id) }));
       }} />}
       <Button label="Cancel" onPress={onClose} disabled={form.busy} />
-      <Button label={form.busy ? 'Saving…' : 'Save schedule'} kind="primary" onPress={submit} disabled={form.busy} />
+      <Button label={form.busy ? 'Saving…' : 'Save schedule'} kind="primary" onPress={submit} disabled={form.busy || crossesOccupied} />
     </>}>
-    <InlineSelect label="Vehicle" options={optionsFor(data.vehicles)} value={vehicle} onSelect={setVehicle} />
+    <InlineSelect label="Vehicle" options={optionsFor(activeVehicles)} value={vehicle} onSelect={id => { setVehicle(id); form.setError(''); }} />
     <View style={{ gap: 6, alignItems: 'flex-start' }}>
       <Type weight="bold" style={{ fontSize: 13 }}>Status</Type>
       <Segmented options={blockLabels} value={statusInfo[status].label as typeof blockLabels[number]} onChange={label => setStatus(statusByLabel[label])} />
     </View>
-    <View style={ui.wrap}>
-      <Field label="Start date" placeholder="YYYY-MM-DD" maxLength={10} value={start} onChangeText={value => { setStart(value); if (end === start) setEnd(value); }} />
-      <Field label="End date (inclusive)" placeholder="YYYY-MM-DD" maxLength={10} value={end} onChangeText={setEnd} />
+    <View style={{ gap: 9 }}>
+      <View style={[ui.row, { gap: 8 }]}>
+        <CalendarDateButton label="Start date" date={start} expanded={pickingDate === 'start'}
+          onPress={() => setPickingDate(pickingDate === 'start' ? undefined : 'start')} />
+        <CalendarDateButton label="End date" date={end} expanded={pickingDate === 'end'}
+          onPress={() => setPickingDate(pickingDate === 'end' ? undefined : 'end')} />
+      </View>
+      {crossesOccupied && <Feedback error="This range includes unavailable dates. Choose different dates." />}
+      {pickingDate && <View style={[ui.panel, { padding: 9, gap: 8 }]}>
+        <Type accessibilityRole="header" weight="bold" style={{ fontSize: 13 }}>{pickingDate === 'start' ? 'Choose start date' : 'Choose end date'}</Type>
+        <View style={ui.wrap}>
+          {blockLabels.map(label => <StatusTag key={label} value={statusByLabel[label]} />)}
+        </View>
+        <CalendarPicker key={pickingDate} value={pickingDate === 'start' ? start : end}
+          minimum={pickingDate === 'end' ? start : undefined} range={{ start, end }} unavailable={unavailableDate} onSelect={chooseDate} />
+        {pickingDate === 'end' && nextOccupied && <Type style={ui.caption}>
+          Choose an end date before the next unavailable date.
+        </Type>}
+      </View>}
     </View>
     <Field label="Reference or note" placeholder="e.g. Brake service or renter name" value={note} onChangeText={setNote} maxLength={90} />
     {removing && <Type style={ui.caption}>Removing this entry releases its full date range.</Type>}
@@ -246,8 +301,11 @@ export function ScheduleEditor({ date, vehicleId, entry, onClose }: { date: stri
 export function TransactionEditor({ transaction, vehicleId, date, onClose }: { transaction?: Transaction; vehicleId: string; date: string; onClose: () => void }) {
   const { data } = useWorkspace();
   const [kind, setKind] = useState<'Revenue' | 'Expense'>(transaction?.kind === 'expense' ? 'Expense' : 'Revenue');
-  const [vehicle, setVehicle] = useState(transaction?.vehicleId ?? (vehicleId === 'all' ? data.vehicles[0]?.id ?? '' : vehicleId));
+  const vehicles = data.vehicles.filter(item => !item.archived || item.id === transaction?.vehicleId);
+  const [vehicle, setVehicle] = useState(transaction?.vehicleId ?? vehicles.find(item => item.id === vehicleId)?.id ?? vehicles[0]?.id ?? '');
   const [day, setDay] = useState(transaction?.date ?? date);
+  const [time, setTime] = useState(() => transaction ? transaction.time ?? '' : currentTransactionTime());
+  const [pickingDate, setPickingDate] = useState(false);
   const [amount, setAmount] = useState(transaction ? (transaction.cents / 100).toFixed(2) : '');
   const [description, setDescription] = useState(transaction?.description ?? '');
   const [removing, setRemoving] = useState(false);
@@ -255,15 +313,25 @@ export function TransactionEditor({ transaction, vehicleId, date, onClose }: { t
 
   function submit() {
     const cents = parseCents(amount);
-    if (!vehicle || !isDate(day.trim()) || !cents || !description.trim()) {
+    const normalizedTime = parseTransactionTime(time);
+    if (!vehicle || !isDate(day) || !cents || !description.trim()) {
       form.setError('Select a vehicle and enter a valid date, positive amount, and description.');
+      return;
+    }
+    if ((!transaction || time.trim()) && !normalizedTime) {
+      form.setError('Enter a valid 24-hour time, such as 14:30.');
       return;
     }
     const candidate: Transaction = {
       id: transaction?.id ?? newId(), vehicleId: vehicle, kind: kind === 'Revenue' ? 'revenue' : 'expense',
-      date: day.trim(), cents, description: description.trim(),
+      date: day, time: normalizedTime, cents, description: description.trim(),
     };
-    form.save(current => ({ ...current, transactions: [...current.transactions.filter(item => item.id !== candidate.id), candidate] }));
+    form.save(current => {
+      if (!current.vehicles.some(item => item.id === vehicle && (!item.archived || item.id === transaction?.vehicleId))) {
+        throw new InputError('Choose a vehicle from the active fleet.');
+      }
+      return { ...current, transactions: [...current.transactions.filter(item => item.id !== candidate.id), candidate] };
+    });
   }
 
   return <Sheet title={transaction ? 'Edit transaction' : 'Add transaction'} onClose={onClose}
@@ -276,11 +344,16 @@ export function TransactionEditor({ transaction, vehicleId, date, onClose }: { t
       <Button label={form.busy ? 'Saving…' : 'Save transaction'} disabled={form.busy} kind="primary" onPress={submit} />
     </>}>
     <View style={{ alignSelf: 'flex-start' }}><Segmented options={['Revenue', 'Expense']} value={kind} onChange={setKind} /></View>
-    <InlineSelect label="Vehicle" options={optionsFor(data.vehicles)} value={vehicle} onSelect={setVehicle} />
-    <View style={ui.wrap}>
+    <InlineSelect label="Vehicle" options={optionsFor(vehicles)} value={vehicle} onSelect={setVehicle} />
+    <View style={[ui.row, { alignItems: 'flex-start', gap: 8 }]}>
       <Field label="Amount (PHP)" placeholder="0.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} maxLength={12} />
-      <Field label="Date" placeholder="YYYY-MM-DD" value={day} onChangeText={setDay} maxLength={10} />
+      <CalendarDateButton label="Date" date={day} expanded={pickingDate} onPress={() => setPickingDate(!pickingDate)} />
     </View>
+    {pickingDate && <View style={[ui.panel, { padding: 9, gap: 8 }]}>
+      <Type accessibilityRole="header" weight="bold" style={{ fontSize: 13 }}>Choose transaction date</Type>
+      <CalendarPicker value={day} onSelect={value => { setDay(value); setPickingDate(false); form.setError(''); }} />
+    </View>}
+    <Field label="Time (Manila, 24-hour)" placeholder="HH:MM" value={time} onChangeText={setTime} maxLength={5} autoCorrect={false} />
     <Field label="Description" placeholder="e.g. Rental payment or fuel" value={description} onChangeText={setDescription} maxLength={90} />
     <Feedback error={form.error} />
   </Sheet>;

@@ -1,44 +1,43 @@
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ScheduleEditor, VehicleEditor } from './forms';
+import { HomeActivityCard } from './home-activity';
 import { HomeWidgets } from './home-widgets';
-import { addDays, dateRange, formatDate, todayKey, type ScheduleEntry, type Status } from './model';
-import { vehiclePhotoUri } from './photo-files';
+import { addDays, dateRange, formatDate, todayKey, type ScheduleEntry } from './model';
+import { photoUri } from './photo-files';
 import { Screen } from './shell';
-import { Button, colors, Heading, Icon, type Interaction, statusInfo, Type, ui } from './ui';
+import { Button, colors, Heading, Icon, type Interaction, StatusTag, statusInfo, Type, ui } from './ui';
+import { useToday } from './use-today';
 import { VehiclePhoto } from './vehicle-photo';
 import { useWorkspace } from './workspace';
 
 export function FleetHome() {
-  const { data } = useWorkspace();
+  const { data, activeVehicles } = useWorkspace();
   const { width } = useWindowDimensions();
-  const [today, setToday] = useState(todayKey);
-  useEffect(() => {
-    const timer = setInterval(() => setToday(todayKey()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  const today = useToday();
 
   const statuses = new Map(data.schedule.filter(entry => entry.start <= today && entry.end >= today)
     .map(entry => [entry.vehicleId, entry.status]));
 
   return <Screen>
     <HomeWidgets today={today} transactions={data.transactions} />
-    <Heading title="Your fleet" subtitle={`${data.vehicles.length} ${data.vehicles.length === 1 ? 'vehicle' : 'vehicles'} · ${data.vehicles.length - statuses.size} available today`} />
-    {data.vehicles.length === 0 ? <View style={[ui.panel, styles.empty]}>
+    <HomeActivityCard today={today} />
+    <Heading title="Your fleet" subtitle={`${activeVehicles.length} ${activeVehicles.length === 1 ? 'vehicle' : 'vehicles'} · ${activeVehicles.filter(vehicle => !statuses.has(vehicle.id)).length} available today`} />
+    {activeVehicles.length === 0 ? <View style={[ui.panel, styles.empty]}>
       <VehiclePhoto thumbnail />
       <Type weight="bold" style={ui.section}>Your fleet is empty</Type>
       <Type style={[ui.muted, { textAlign: 'center' }]}>Add your first vehicle from Account.</Type>
       <Button label="Open Account" endIcon="right" onPress={() => router.navigate('/account')} />
     </View> : <View style={styles.cards}>
-      {data.vehicles.map(vehicle => {
+      {activeVehicles.map(vehicle => {
         const status = statuses.get(vehicle.id) ?? 'available';
         return <Link key={vehicle.id} href={{ pathname: '/vehicles/[id]', params: { id: vehicle.id } }} asChild>
           <Pressable accessibilityRole="link" accessibilityLabel={`${vehicle.name}, ${vehicle.plate}, ${statusInfo[status].label}. Open vehicle details`}
             style={{ width: width >= 900 ? '49%' : '100%' }} android_ripple={{ color: colors.lavender, foreground: true }}>
             {({ pressed, hovered }: Interaction) => <View style={[ui.panel, styles.vehicleCard, (pressed || hovered) && styles.cardActive]}>
-              <VehiclePhoto uri={vehiclePhotoUri(vehicle.photo)} thumbnail />
+              <VehiclePhoto uri={photoUri(vehicle.photo)} thumbnail />
               <View style={styles.vehicleText}>
                 <Type weight="bold" style={styles.vehicleName}>{vehicle.name}</Type>
                 <Type style={styles.vehicleMeta}>{vehicle.plate} · {vehicle.category}</Type>
@@ -54,12 +53,13 @@ export function FleetHome() {
 }
 
 export function VehicleDetails() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { data } = useWorkspace();
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  const fromActivity = from === 'activity';
+  const { data, activeVehicles } = useWorkspace();
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<{ date: string; entry?: ScheduleEntry }>();
   const today = todayKey();
-  const vehicle = data.vehicles.find(item => item.id === id);
+  const vehicle = activeVehicles.find(item => item.id === id);
   const schedule = data.schedule.filter(item => item.vehicleId === id && item.end >= today)
     .sort((first, second) => first.start.localeCompare(second.start));
   const current = schedule[0] && schedule[0].start <= today ? schedule[0] : undefined;
@@ -79,7 +79,8 @@ export function VehicleDetails() {
   }
 
   return <Screen>
-    <Button label="Back to fleet" icon="left" onPress={() => router.navigate('/')} style={{ alignSelf: 'flex-start' }} />
+    <Button label={fromActivity ? "Back to activity" : "Back to fleet"} icon="left"
+      onPress={() => router.navigate(fromActivity ? '/activity' : '/')} style={{ alignSelf: 'flex-start' }} />
     {!vehicle ? <View style={[ui.panel, styles.empty]}>
       <Type accessibilityRole="header" weight="bold" style={ui.section}>Vehicle unavailable</Type>
       <Type style={ui.muted}>This vehicle could not be found in the fleet.</Type>
@@ -87,7 +88,7 @@ export function VehicleDetails() {
       <Heading title={vehicle.name} subtitle={`${vehicle.plate} · ${vehicle.category}`}>
         <Button label="Edit vehicle" icon="edit" onPress={() => setEditing(true)} />
       </Heading>
-      {vehicle.photo && <VehiclePhoto uri={vehiclePhotoUri(vehicle.photo)} label={`Photo of ${vehicle.name}`} />}
+      {vehicle.photo && <VehiclePhoto uri={photoUri(vehicle.photo)} label={`Photo of ${vehicle.name}`} />}
       <View style={[ui.panel, styles.detailsPanel]}>
         <View style={[ui.row, { gap: 12 }]}>
           <VehiclePhoto thumbnail />
@@ -127,14 +128,6 @@ export function VehicleDetails() {
   </Screen>;
 }
 
-function StatusTag({ value }: { value: Status }) {
-  const status = statusInfo[value];
-  return <View style={[styles.status, { backgroundColor: status.bg }]}>
-    <View style={[styles.statusDot, { backgroundColor: status.dot }]} />
-    <Type weight="bold" style={{ color: status.color, fontSize: 12 }}>{status.label}</Type>
-  </View>;
-}
-
 const styles = StyleSheet.create({
   cards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   vehicleCard: { ...ui.row, minHeight: 96, padding: 13, gap: 12 },
@@ -143,8 +136,6 @@ const styles = StyleSheet.create({
   vehicleName: { fontSize: 17, lineHeight: 21, letterSpacing: -0.3 },
   vehicleMeta: { color: colors.muted, fontSize: 13 },
   arrow: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F5F0FC', borderRadius: 17 },
-  status: { ...ui.row, alignSelf: 'flex-start', borderRadius: 20, paddingVertical: 3, paddingHorizontal: 7, gap: 5 },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
   empty: { padding: 24, alignItems: 'center', gap: 9 },
   detailsPanel: { padding: 16, gap: 13 },
   currentEntry: { borderTopWidth: 1, borderColor: colors.border, paddingTop: 12, gap: 5 },
